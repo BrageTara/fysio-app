@@ -400,7 +400,7 @@ export default function PlanPage() {
     setLogDuration('')
     setLogNotes('')
     setLogCategory(null)
-    setLogExercises([{ name: '', sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])
+    setLogExercises([])
     setLogDistance('')
     setLogAvgBpm('')
     setLogElevation('')
@@ -437,7 +437,7 @@ export default function PlanPage() {
         const ex = validExercises[i]
         const { data: exData } = await supabase
           .from('exercises')
-          .insert({ workout_id: workoutData.id, name: ex.name.trim(), order_index: i })
+          .insert({ workout_id: workoutData.id, name: ex.name.trim(), order_index: i, exercise_library_id: ex.exercise_library_id ?? null })
           .select()
           .single()
         if (!exData) continue
@@ -1774,16 +1774,7 @@ export default function PlanPage() {
                   {logExercises.map((ex, exIdx) => (
                     <div key={exIdx} className="bg-slate-50 rounded-lg p-3">
                       <div className="flex items-center gap-2 mb-2">
-                        <input
-                          type="text"
-                          value={ex.name}
-                          onChange={e => {
-                            const updated = logExercises.map((ex2, ei) => ei !== exIdx ? ex2 : { ...ex2, name: e.target.value })
-                            setLogExercises(updated)
-                          }}
-                          className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="Øvelsesnavn"
-                        />
+                        <span className="flex-1 text-sm font-medium text-slate-700">{ex.name}</span>
                         <button
                           onClick={() => setLogExercises(logExercises.filter((_, ei) => ei !== exIdx))}
                           className="text-slate-300 hover:text-red-400 text-sm"
@@ -1851,10 +1842,12 @@ export default function PlanPage() {
                     </div>
                   ))}
                 </div>
-                <button
-                  onClick={() => setLogExercises([...logExercises, { name: '', sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])}
-                  className="text-sm text-blue-600 hover:underline mt-3"
-                >+ Legg til øvelse</button>
+                <div className="mt-3">
+                  <ExerciseSearch
+                    onSelect={(selected) => setLogExercises([...logExercises, { name: selected.name, exercise_library_id: selected.id, sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])}
+                    placeholder="Søk etter øvelse..."
+                  />
+                </div>
               </div>
               )}
             </div>
