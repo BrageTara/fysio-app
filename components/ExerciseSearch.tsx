@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 
 type ExerciseOption = {
@@ -17,7 +17,7 @@ export default function ExerciseSearch({ onSelect, placeholder = 'Søk etter øv
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState<ExerciseOption[]>([])
   const [open, setOpen] = useState(false)
-  const supabase = createClient()
+  const supabase = useMemo(() => createClient(), [])
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -28,13 +28,18 @@ export default function ExerciseSearch({ onSelect, placeholder = 'Søk etter øv
     }
 
     const timeout = setTimeout(async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('exercise_library')
         .select('id, name')
         .ilike('name', `%${query}%`)
         .order('name')
         .limit(10)
 
+      if (error) {
+        console.error('Exercise search failed:', error)
+        setOptions([])
+        return
+      }
       setOptions(data ?? [])
       setOpen(true)
     }, 150)
