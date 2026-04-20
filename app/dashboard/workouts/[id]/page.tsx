@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
+import ExerciseSearch from '@/components/ExerciseSearch'
 
 type Set = {
   id: string
@@ -18,6 +19,7 @@ type Exercise = {
   name: string
   order_index: number
   notes: string | null
+  exercise_library_id: string | null
   sets: Set[]
 }
 
@@ -35,7 +37,6 @@ export default function WorkoutDetailPage() {
 
   const [workout, setWorkout] = useState<Workout | null>(null)
   const [exercises, setExercises] = useState<Exercise[]>([])
-  const [newExerciseName, setNewExerciseName] = useState('')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -60,14 +61,13 @@ export default function WorkoutDetailPage() {
     setLoading(false)
   }
 
-  async function addExercise() {
-    if (!newExerciseName.trim()) return
-
+  async function addExercise(selected: { id: string; name: string }) {
     const { data } = await supabase
       .from('exercises')
       .insert({
         workout_id: id,
-        name: newExerciseName,
+        name: selected.name,
+        exercise_library_id: selected.id,
         order_index: exercises.length,
       })
       .select()
@@ -75,7 +75,6 @@ export default function WorkoutDetailPage() {
 
     if (data) {
       setExercises([...exercises, { ...data, sets: [] }])
-      setNewExerciseName('')
     }
   }
 
@@ -209,20 +208,10 @@ export default function WorkoutDetailPage() {
         <div className="mt-4 bg-white rounded-lg shadow-sm border p-4">
           <h2 className="font-semibold mb-3">Legg til øvelse</h2>
           <div className="flex gap-2">
-            <input
-              type="text"
-              value={newExerciseName}
-              onChange={(e) => setNewExerciseName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addExercise()}
-              className="flex-1 border rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder="f.eks. Knebøy, Benkpress..."
+            <ExerciseSearch
+              onSelect={addExercise}
+              placeholder="Søk etter øvelse, f.eks. Knebøy..."
             />
-            <button
-              onClick={addExercise}
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
-            >
-              Legg til
-            </button>
           </div>
         </div>
       </div>
