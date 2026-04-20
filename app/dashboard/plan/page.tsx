@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
+import ExerciseSearch from '@/components/ExerciseSearch'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   Legend, BarChart, Bar, ComposedChart, Cell,
@@ -1466,27 +1467,12 @@ export default function PlanPage() {
               <div className="border-t pt-4">
                 <h3 className="text-sm font-medium text-slate-600 mb-2">Legg til øvelse</h3>
                 <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newDoExerciseName}
-                    onChange={e => setNewDoExerciseName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && newDoExerciseName.trim()) {
-                        setEditableExercises([...editableExercises, { name: newDoExerciseName.trim(), sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])
-                        setNewDoExerciseName('')
-                      }
+                  <ExerciseSearch
+                    onSelect={(selected) => {
+                      setEditableExercises([...editableExercises, { name: selected.name, exercise_library_id: selected.id, sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])
                     }}
-                    className="flex-1 border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    placeholder="Øvelsesnavn..."
+                    placeholder="Søk etter øvelse..."
                   />
-                  <button
-                    onClick={() => {
-                      if (!newDoExerciseName.trim()) return
-                      setEditableExercises([...editableExercises, { name: newDoExerciseName.trim(), sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])
-                      setNewDoExerciseName('')
-                    }}
-                    className="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-blue-700"
-                  >Legg til</button>
                 </div>
               </div>
             </div>
