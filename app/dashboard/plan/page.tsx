@@ -26,6 +26,14 @@ const REGION_COLORS: Record<string, string> = {
   core:       '#f59e0b',
 }
 
+const REGION_LABELS: Record<string, string> = {
+  legs: 'Ben',
+  upper_body: 'Overkropp',
+  shoulders: 'Skuldre',
+  arms: 'Armer',
+  core: 'Kjerne',
+}
+
 type WorkoutCategory = 'styrke' | 'kondisjon' | 'idrettsspesifikk' | null
 
 type PlannedWorkout = {
@@ -64,6 +72,15 @@ type MuscleLoad = {
   muscle: string
   body_region: string
   value: number
+}
+
+type RawSetRow = {
+  reps: number | null
+  weight_kg: number | null
+  exercises: {
+    exercise_library_id: string | null
+    workouts: { user_id: string; date: string }
+  }
 }
 
 function DraggableWorkout({ workout, compact = false, dragId, onSelect }: { workout: PlannedWorkout; compact?: boolean; dragId?: string; onSelect?: (w: PlannedWorkout) => void }) {
@@ -467,7 +484,7 @@ export default function PlanPage() {
     activationConstraint: { distance: 8 },
   }))
 
-  useEffect(() => { fetchPlan(); fetchCompletedWorkouts(); fetchDailyStats(); fetchMuscleLoad(muscleDays, muscleMetric) }, [])
+  useEffect(() => { fetchPlan(); fetchCompletedWorkouts(); fetchDailyStats() }, [])
 
   useEffect(() => {
     fetchMuscleLoad(muscleDays, muscleMetric)
@@ -501,7 +518,7 @@ export default function PlanPage() {
     fromDate.setDate(fromDate.getDate() - days)
     const fromStr = fromDate.toISOString().split('T')[0]
 
-    const { data: setsData } = await supabase
+    const { data: setsData, error: setsError } = await supabase
       .from('sets')
       .select(`
         reps,
@@ -515,36 +532,45 @@ export default function PlanPage() {
       .gte('exercises.workouts.date', fromStr)
       .not('exercises.exercise_library_id', 'is', null)
 
+    if (setsError) { console.error('fetchMuscleLoad sets error:', setsError); setMuscleLoad([]); return }
+
     if (!setsData || setsData.length === 0) {
       setMuscleLoad([])
       return
     }
 
     const exerciseIds = [...new Set(
-      setsData.map((s: any) => s.exercises.exercise_library_id).filter(Boolean)
+      (setsData as unknown as RawSetRow[]).map(s => s.exercises.exercise_library_id).filter(Boolean)
     )]
 
-    const { data: muscleData } = await supabase
+    const { data: muscleData, error: muscleError } = await supabase
       .from('exercise_muscle_groups')
       .select('exercise_library_id, muscle_groups(name, body_region)')
       .in('exercise_library_id', exerciseIds)
       .eq('is_primary', true)
+
+    if (muscleError) { console.error('fetchMuscleLoad muscle error:', muscleError); setMuscleLoad([]); return }
 
     if (!muscleData) {
       setMuscleLoad([])
       return
     }
 
+    type RawMuscleRow = {
+      exercise_library_id: string
+      muscle_groups: { name: string; body_region: string } | null
+    }
     const exerciseToMuscles: Record<string, { name: string; body_region: string }[]> = {}
-    for (const row of muscleData as any[]) {
+    for (const row of muscleData as unknown as RawMuscleRow[]) {
       const eid = row.exercise_library_id
       if (!exerciseToMuscles[eid]) exerciseToMuscles[eid] = []
-      exerciseToMuscles[eid].push(row.muscle_groups)
+      if (row.muscle_groups) exerciseToMuscles[eid].push(row.muscle_groups)
     }
 
     const totals: Record<string, { body_region: string; value: number }> = {}
-    for (const s of setsData as any[]) {
+    for (const s of setsData as unknown as RawSetRow[]) {
       const eid = s.exercises.exercise_library_id
+      if (!eid) continue
       const muscles = exerciseToMuscles[eid] ?? []
       const reps = s.reps ?? 0
       const weight = s.weight_kg ?? 0
@@ -1006,7 +1032,7 @@ export default function PlanPage() {
                   {Object.entries(REGION_COLORS).map(([region, color]) => (
                     <div key={region} className="flex items-center gap-1 text-xs text-slate-500">
                       <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: color }} />
-                      {({ legs: 'Ben', upper_body: 'Overkropp', shoulders: 'Skuldre', arms: 'Armer', core: 'Kjerne' } as Record<string,string>)[region]}
+                      {REGION_LABELS[region]}
                     </div>
                   ))}
                 </div>
