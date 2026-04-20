@@ -162,7 +162,7 @@ function DroppableDay({ dateStr, workouts, isToday, day, onSelect }: {
 
 export default function PlanPage() {
   type EditableSet = { set_number: number; reps: string; weight_kg: string }
-  type EditableExercise = { name: string; sets: EditableSet[] }
+  type EditableExercise = { name: string; exercise_library_id?: string | null; sets: EditableSet[] }
 
   type CompletedExerciseDetail = { name: string; sets: { set_number: number; reps: number | null; weight_kg: number | null }[] }
 
@@ -344,6 +344,7 @@ export default function PlanPage() {
   function openDoWorkoutModal(workout: PlannedWorkout) {
     const exercises: EditableExercise[] = (workout.exercises_plan ?? []).map(ex => ({
       name: ex.name,
+      exercise_library_id: (ex as any).exercise_library_id ?? null,
       sets: ex.sets.length > 0
         ? ex.sets.map(s => ({ set_number: s.set_number, reps: s.reps?.toString() ?? '', weight_kg: s.weight_kg?.toString() ?? '' }))
         : [{ set_number: 1, reps: '', weight_kg: '' }],
@@ -370,7 +371,7 @@ export default function PlanPage() {
       const ex = editableExercises[i]
       const { data: exData } = await supabase
         .from('exercises')
-        .insert({ workout_id: workoutData.id, name: ex.name, order_index: i })
+        .insert({ workout_id: workoutData.id, name: ex.name, order_index: i, exercise_library_id: ex.exercise_library_id ?? null })
         .select()
         .single()
       if (!exData) continue

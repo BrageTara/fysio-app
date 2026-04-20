@@ -15,6 +15,7 @@ type PlannedSet = {
 type PlannedExercise = {
   id: string
   name: string
+  exercise_library_id: string | null
   sets: PlannedSet[]
 }
 
@@ -38,6 +39,7 @@ export default function NewPlanPage() {
     const newEx: PlannedExercise = {
       id: crypto.randomUUID(),
       name: selected.name,
+      exercise_library_id: selected.id,
       sets: [{ set_number: 1, reps: null, weight_kg: null }],
     }
     setExercises([...exercises, newEx])
@@ -104,6 +106,7 @@ export default function NewPlanPage() {
           ? { type: 'idrettsspesifikk', avg_bpm: avgBpm ? parseInt(avgBpm) : null }
           : exercises.map(e => ({
               name: e.name,
+              exercise_library_id: e.exercise_library_id,
               sets: e.sets,
             })),
       })
