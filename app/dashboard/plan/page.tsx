@@ -4,7 +4,8 @@ import { useState, useEffect, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, BarChart, Bar, ComposedChart,
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  Legend, BarChart, Bar, ComposedChart, Cell,
 } from 'recharts'
 import {
   DndContext,
@@ -16,6 +17,14 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
+
+const REGION_COLORS: Record<string, string> = {
+  legs:       '#6366f1',
+  upper_body: '#3b82f6',
+  shoulders:  '#8b5cf6',
+  arms:       '#ec4899',
+  core:       '#f59e0b',
+}
 
 type WorkoutCategory = 'styrke' | 'kondisjon' | 'idrettsspesifikk' | null
 
@@ -49,6 +58,12 @@ type DailyParams = {
   sovn_lengde: string | null
   kommentar: string | null
   tags: string[]
+}
+
+type MuscleLoad = {
+  muscle: string
+  body_region: string
+  value: number
 }
 
 function DraggableWorkout({ workout, compact = false, dragId, onSelect }: { workout: PlannedWorkout; compact?: boolean; dragId?: string; onSelect?: (w: PlannedWorkout) => void }) {
@@ -142,6 +157,7 @@ export default function PlanPage() {
   const [activeWorkout, setActiveWorkout] = useState<PlannedWorkout | null>(null)
   const [doingWorkout, setDoingWorkout] = useState<PlannedWorkout | null>(null)
   const [editableExercises, setEditableExercises] = useState<EditableExercise[]>([])
+  const [newDoExerciseName, setNewDoExerciseName] = useState('')
   const [savingWorkout, setSavingWorkout] = useState(false)
   const [tab, setTab] = useState<'plan' | 'dagbok'>('plan')
   const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkout[]>([])
@@ -169,6 +185,9 @@ export default function PlanPage() {
   const [plannedListMonth, setPlannedListMonth] = useState(new Date())
   const [completedListMonth, setCompletedListMonth] = useState(new Date())
   const [showSleepQuality, setShowSleepQuality] = useState(true)
+  const [muscleLoad, setMuscleLoad] = useState<MuscleLoad[]>([])
+  const [muscleMetric, setMuscleMetric] = useState<'reps' | 'volume'>('reps')
+  const [muscleDays, setMuscleDays] = useState<7 | 30>(30)
   const [correlationSeries, setCorrelationSeries] = useState<Record<string, boolean>>({
     søvn: true, søvnKvalitet: true, trening: true, fysisk: true, mentalt: true, hvilepuls: true,
   })
@@ -313,6 +332,7 @@ export default function PlanPage() {
         : [{ set_number: 1, reps: '', weight_kg: '' }],
     }))
     setEditableExercises(exercises)
+    setNewDoExerciseName('')
     setDoingWorkout(workout)
   }
 
@@ -447,7 +467,11 @@ export default function PlanPage() {
     activationConstraint: { distance: 8 },
   }))
 
-  useEffect(() => { fetchPlan(); fetchCompletedWorkouts(); fetchDailyStats() }, [])
+  useEffect(() => { fetchPlan(); fetchCompletedWorkouts(); fetchDailyStats(); fetchMuscleLoad(muscleDays, muscleMetric) }, [])
+
+  useEffect(() => {
+    fetchMuscleLoad(muscleDays, muscleMetric)
+  }, [muscleDays, muscleMetric])
 
   async function fetchCompletedWorkouts() {
     const { data } = await supabase
@@ -467,6 +491,78 @@ export default function PlanPage() {
       .gte('date', fromDate)
       .order('date', { ascending: true })
     if (data) setDailyStats(data)
+  }
+
+  async function fetchMuscleLoad(days: 7 | 30, metric: 'reps' | 'volume') {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+
+    const fromDate = new Date()
+    fromDate.setDate(fromDate.getDate() - days)
+    const fromStr = fromDate.toISOString().split('T')[0]
+
+    const { data: setsData } = await supabase
+      .from('sets')
+      .select(`
+        reps,
+        weight_kg,
+        exercises!inner(
+          exercise_library_id,
+          workouts!inner(user_id, date)
+        )
+      `)
+      .eq('exercises.workouts.user_id', user.id)
+      .gte('exercises.workouts.date', fromStr)
+      .not('exercises.exercise_library_id', 'is', null)
+
+    if (!setsData || setsData.length === 0) {
+      setMuscleLoad([])
+      return
+    }
+
+    const exerciseIds = [...new Set(
+      setsData.map((s: any) => s.exercises.exercise_library_id).filter(Boolean)
+    )]
+
+    const { data: muscleData } = await supabase
+      .from('exercise_muscle_groups')
+      .select('exercise_library_id, muscle_groups(name, body_region)')
+      .in('exercise_library_id', exerciseIds)
+      .eq('is_primary', true)
+
+    if (!muscleData) {
+      setMuscleLoad([])
+      return
+    }
+
+    const exerciseToMuscles: Record<string, { name: string; body_region: string }[]> = {}
+    for (const row of muscleData as any[]) {
+      const eid = row.exercise_library_id
+      if (!exerciseToMuscles[eid]) exerciseToMuscles[eid] = []
+      exerciseToMuscles[eid].push(row.muscle_groups)
+    }
+
+    const totals: Record<string, { body_region: string; value: number }> = {}
+    for (const s of setsData as any[]) {
+      const eid = s.exercises.exercise_library_id
+      const muscles = exerciseToMuscles[eid] ?? []
+      const reps = s.reps ?? 0
+      const weight = s.weight_kg ?? 0
+      const contribution = metric === 'reps' ? reps : reps * weight
+
+      for (const m of muscles) {
+        if (!totals[m.name]) totals[m.name] = { body_region: m.body_region, value: 0 }
+        totals[m.name].value += contribution
+      }
+    }
+
+    const result: MuscleLoad[] = Object.entries(totals).map(([muscle, data]) => ({
+      muscle,
+      body_region: data.body_region,
+      value: Math.round(data.value),
+    })).sort((a, b) => b.value - a.value)
+
+    setMuscleLoad(result)
   }
 
   async function fetchPlan() {
@@ -836,6 +932,86 @@ export default function PlanPage() {
                 <p className="text-[10px] text-slate-400 mt-2">Alle verdier normalisert til 0–10 skala. Hvilepuls er invertert (lavere = bedre).</p>
               </div>
 
+              {/* Muscle group load chart */}
+              <div className="bg-white rounded-xl border border-slate-200 p-5">
+                <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                  <h3 className="text-sm font-semibold text-slate-700">💪 Belastning per muskelgruppe</h3>
+                  <div className="flex gap-2">
+                    <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs">
+                      <button
+                        onClick={() => setMuscleMetric('reps')}
+                        className={`px-3 py-1 ${muscleMetric === 'reps' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        Reps
+                      </button>
+                      <button
+                        onClick={() => setMuscleMetric('volume')}
+                        className={`px-3 py-1 ${muscleMetric === 'volume' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        Volum (kg)
+                      </button>
+                    </div>
+                    <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs">
+                      <button
+                        onClick={() => setMuscleDays(7)}
+                        className={`px-3 py-1 ${muscleDays === 7 ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        7d
+                      </button>
+                      <button
+                        onClick={() => setMuscleDays(30)}
+                        className={`px-3 py-1 ${muscleDays === 30 ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        30d
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {muscleLoad.length === 0 ? (
+                  <p className="text-sm text-slate-400 text-center py-8">
+                    Ingen data — logg treningsøkter med øvelser fra biblioteket for å se belastning.
+                  </p>
+                ) : (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <BarChart data={muscleLoad} margin={{ top: 4, right: 8, left: 0, bottom: 60 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis
+                        dataKey="muscle"
+                        tick={{ fontSize: 10 }}
+                        angle={-40}
+                        textAnchor="end"
+                        interval={0}
+                      />
+                      <YAxis tick={{ fontSize: 10 }} />
+                      <Tooltip
+                        formatter={(value: any) => [
+                          muscleMetric === 'reps' ? `${value} reps` : `${value} kg`,
+                          muscleMetric === 'reps' ? 'Totale reps' : 'Totalt volum'
+                        ]}
+                      />
+                      <Bar dataKey="value" radius={[3, 3, 0, 0]}>
+                        {muscleLoad.map((entry, index) => (
+                          <Cell
+                            key={`cell-${index}`}
+                            fill={REGION_COLORS[entry.body_region] ?? '#94a3b8'}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+
+                <div className="flex flex-wrap gap-3 mt-3 justify-center">
+                  {Object.entries(REGION_COLORS).map(([region, color]) => (
+                    <div key={region} className="flex items-center gap-1 text-xs text-slate-500">
+                      <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: color }} />
+                      {({ legs: 'Ben', upper_body: 'Overkropp', shoulders: 'Skuldre', arms: 'Armer', core: 'Kjerne' } as Record<string,string>)[region]}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
             </div>
           )}
 
@@ -1190,7 +1366,13 @@ export default function PlanPage() {
               )}
               {editableExercises.map((ex, exIdx) => (
                 <div key={exIdx}>
-                  <h3 className="font-medium text-slate-700 mb-2">{ex.name}</h3>
+                  <div className="flex justify-between items-center mb-2">
+                    <h3 className="font-medium text-slate-700">{ex.name}</h3>
+                    <button
+                      onClick={() => setEditableExercises(editableExercises.filter((_, i) => i !== exIdx))}
+                      className="text-xs text-slate-400 hover:text-red-500"
+                    >Fjern øvelse</button>
+                  </div>
                   <div className="space-y-2">
                     <div className="grid grid-cols-4 gap-2 text-xs font-medium text-slate-400 px-1">
                       <span>Sett</span><span>Reps</span><span>Vekt (kg)</span><span></span>
@@ -1252,6 +1434,34 @@ export default function PlanPage() {
                   >+ Legg til sett</button>
                 </div>
               ))}
+
+              {/* Add new exercise */}
+              <div className="border-t pt-4">
+                <h3 className="text-sm font-medium text-slate-600 mb-2">Legg til øvelse</h3>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newDoExerciseName}
+                    onChange={e => setNewDoExerciseName(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && newDoExerciseName.trim()) {
+                        setEditableExercises([...editableExercises, { name: newDoExerciseName.trim(), sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])
+                        setNewDoExerciseName('')
+                      }
+                    }}
+                    className="flex-1 border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Øvelsesnavn..."
+                  />
+                  <button
+                    onClick={() => {
+                      if (!newDoExerciseName.trim()) return
+                      setEditableExercises([...editableExercises, { name: newDoExerciseName.trim(), sets: [{ set_number: 1, reps: '', weight_kg: '' }] }])
+                      setNewDoExerciseName('')
+                    }}
+                    className="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-blue-700"
+                  >Legg til</button>
+                </div>
+              </div>
             </div>
 
             <div className="px-6 py-4 border-t flex gap-3">
